@@ -31,6 +31,24 @@
 #include <shellapi.h>
 
 #pragma comment(lib, "psapi.lib")
+#pragma comment(lib, "advapi32.lib")
+
+#include <cctype>
+#include <string>
+
+// Vandora: datorns MachineGuid (for utvecklarnyckeln i resourcemanager.cpp)
+std::string vandoraMachineGuid()
+{
+    char buf[128] = {};
+    DWORD size = sizeof(buf);
+    if (RegGetValueA(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Cryptography", "MachineGuid",
+                     RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, nullptr, buf, &size) != ERROR_SUCCESS)
+        return {};
+    std::string s(buf);
+    for (auto& c : s)
+        c = static_cast<char>(::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
 
 void Platform::init(std::vector<std::string>& args)
 {

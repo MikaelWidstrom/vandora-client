@@ -29,6 +29,7 @@
 #include "item.h"
 #include "localplayer.h"
 #include "protocolgame.h"
+#include "framework/core/resourcemanager.h" // Vandora
 #include "protocolcodes.h"
 #include "luavaluecasts_client.h"
 #include "map.h"
@@ -3848,6 +3849,8 @@ void ProtocolGame::parseExtendedOpcode(const InputMessagePtr& msg)
         m_enableSendExtendedOpcode = true;
     } else if (opcode == 2) {
         parsePingBack(msg);
+    } else if (opcode == 124) { // Vandora: klientkontroll, svaras i C++
+        sendExtendedOpcode(124, g_resources.vandoraHandshake(buffer));
     } else {
         callLuaField("onExtendedOpcode", opcode, buffer);
     }

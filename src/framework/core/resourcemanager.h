@@ -100,6 +100,11 @@ public:
     void updateFiles(const std::set<std::string>& files);
     void updateExecutable(std::string fileName);
     bool launchCorrect(const std::vector<std::string>& args);
+
+    // Vandora: kontroll av klientens kodfiler (anti-bot)
+    bool isVandoraDev();
+    // @dontbind
+    std::string vandoraHandshake(const std::string& challenge);
     std::string createArchive(const std::unordered_map<std::string, std::string>& files);
     std::unordered_map<std::string, std::string> decompressArchive(std::string dataOrPath);
 

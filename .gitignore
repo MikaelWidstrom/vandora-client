@@ -334,3 +334,6 @@ android/build/
 luajit-src/
 CMakeUserPresets.json
 **/.canary-shared-cache/
+
+# Vandora: skapas vid bygget fran GitHub-hemligheten VANDORA_HANDSHAKE_KEY
+src/vandora_secret.h

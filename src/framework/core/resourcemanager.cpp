@@ -47,7 +47,185 @@
 #include "minizip/unzip.h"
 #endif
 
+#include <openssl/bio.h>
+#include <openssl/evp.h>
+#include <openssl/pem.h>
+#include <fstream>
+#include <sstream>
+#include <unordered_map>
+#if __has_include("vandora_secret.h")
+#include "vandora_secret.h"
+#endif
+#ifndef VANDORA_HANDSHAKE_KEY
+#define VANDORA_HANDSHAKE_KEY ""
+#endif
+
 ResourceManager g_resources;
+
+// Vandora: kontroll av klientens kodfiler (anti-bot, 2026-11-20)
+// Servern skriver under en lista med sha256 for alla .lua/.otui/.otmod/.html i klienten
+// (vandora-integrity.txt + vandora-integrity.sig, se serverns 20-klient-uppdatering.sh).
+// Varje kodfil som klienten laser in maste finnas i listan med samma innehall, annars stangs klienten.
+// Undantag: utvecklarnyckel (vandora-dev.key) som ar underskriven for datorns MachineGuid.
+#ifdef WIN32
+std::string vandoraMachineGuid();
+#endif
+
+namespace {
+
+constexpr const char* VANDORA_PUBLIC_KEY = R"(-----BEGIN PUBLIC KEY-----
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuHrN9IP6W8SnJwon1smH
+j6P9bIlgHhPfwtfUwqfAmloq6WUhKIat5RicrU/PH8oLsTi3FgAJToHsSMIq26Sy
+oXrHAIJWMkYIQbneH1LJ4RIFd26/8EkOj//Lw34r0tXaShL17vtDxI/RYgDM3Fyi
+lVxvw8QlO/cDA7tpGAPwh2xbPWeXN3Ru9iHWbOA2v9e+VXsV+KVuooucPHY+Gm4t
+hz9XtJg6b/c8X7LyuzXKn0NZN/XYx1ucKqBoaQywZh3L5FCnVeqras1UCZss+q1x
+Dn+ddrgjXuk0X5LhUO2PUxcyajiRBx5MCjzqNt6w/6cY/BTyI90wtHoM7l3gUWGi
+eQIDAQAB
+-----END PUBLIC KEY-----
+)";
+
+struct VandoraIntegrity
+{
+    bool loaded = false;
+    bool dev = false;
+    bool ok = false;
+    std::unordered_map<std::string, std::string> files;
+};
+VandoraIntegrity g_vandoraIntegrity;
+
+std::string vandoraReadWorkFile(const std::string& name)
+{
+    std::ifstream file(std::filesystem::path(g_resources.getWorkDir()) / name, std::ios::binary);
+    if (!file.is_open())
+        return {};
+    return std::string(std::istreambuf_iterator<char>(file), {});
+}
+
+bool vandoraVerify(const std::string& data, const std::string& signature)
+{
+    if (signature.empty())
+        return false;
+    BIO* bio = BIO_new_mem_buf(VANDORA_PUBLIC_KEY, -1);
+    if (!bio)
+        return false;
+    EVP_PKEY* key = PEM_read_bio_PUBKEY(bio, nullptr, nullptr, nullptr);
+    BIO_free(bio);
+    if (!key)
+        return false;
+    bool ok = false;
+    if (EVP_MD_CTX* ctx = EVP_MD_CTX_new()) {
+        ok = EVP_DigestVerifyInit(ctx, nullptr, EVP_sha256(), nullptr, key) == 1 &&
+             EVP_DigestVerifyUpdate(ctx, data.data(), data.size()) == 1 &&
+             EVP_DigestVerifyFinal(ctx, reinterpret_cast<const unsigned char*>(signature.data()), signature.size()) == 1;
+        EVP_MD_CTX_free(ctx);
+    }
+    EVP_PKEY_free(key);
+    return ok;
+}
+
+std::string vandoraNormalize(std::string path)
+{
+    stdext::replace_all(path, "\\", "/");
+    while (path.find("//") != std::string::npos)
+        stdext::replace_all(path, "//", "/");
+    stdext::tolower(path);
+    return path;
+}
+
+void vandoraLoad()
+{
+    auto& v = g_vandoraIntegrity;
+    if (v.loaded)
+        return;
+    v.loaded = true;
+
+#ifdef WIN32
+    if (const auto guid = vandoraMachineGuid(); !guid.empty()) {
+        const auto devKey = vandoraReadWorkFile("vandora-dev.key");
+        if (!devKey.empty() && vandoraVerify("VANDORA-DEV:" + guid, devKey)) {
+            v.dev = true;
+            g_logger.info("Vandora: developer mode (file check off)");
+            return;
+        }
+    }
+#endif
+
+    const auto manifest = vandoraReadWorkFile("vandora-integrity.txt");
+    if (manifest.empty() || !vandoraVerify(manifest, vandoraReadWorkFile("vandora-integrity.sig")))
+        return;
+
+    std::istringstream lines(manifest);
+    std::string line;
+    while (std::getline(lines, line)) {
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+        const auto space = line.find(' ');
+        if (space != 64)
+            continue;
+        v.files[vandoraNormalize(line.substr(space + 1))] = line.substr(0, space);
+    }
+    v.ok = !v.files.empty();
+}
+
+bool vandoraIsCodeFile(std::string path)
+{
+    stdext::tolower(path);
+    return path.ends_with(".lua") || path.ends_with(".otui") || path.ends_with(".otmod") || path.ends_with(".html") || path.ends_with(".htm");
+}
+
+void vandoraFail(const std::string& file)
+{
+    g_logger.fatal(fmt::format("Your Vandora client is modified, damaged or outdated.\n\nFile: {}\n\nPlease download a fresh copy of the client from vandora-ot.com.", file));
+}
+
+void vandoraCheckFile(const std::string& fullPath, const std::string& buffer, bool fromDownloads)
+{
+    if (!vandoraIsCodeFile(fullPath))
+        return;
+    vandoraLoad();
+    auto& v = g_vandoraIntegrity;
+    if (v.dev)
+        return;
+    if (!v.ok)
+        return vandoraFail("vandora-integrity.txt");
+    if (fromDownloads)
+        return vandoraFail(fullPath);
+
+    const char* realDir = PHYSFS_getRealDir(fullPath.c_str());
+    if (!realDir)
+        return vandoraFail(fullPath);
+    const auto real = vandoraNormalize(std::string(realDir) + "/" + fullPath);
+    auto work = vandoraNormalize(g_resources.getWorkDir());
+    if (!work.ends_with("/"))
+        work += "/";
+    if (!real.starts_with(work))
+        return vandoraFail(fullPath);
+
+    const auto rel = real.substr(work.size());
+    const auto it = v.files.find(rel);
+    if (it == v.files.end() || it->second != g_crypt.sha256(buffer))
+        return vandoraFail(rel);
+}
+
+} // namespace
+
+bool ResourceManager::isVandoraDev()
+{
+    vandoraLoad();
+    return g_vandoraIntegrity.dev;
+}
+
+std::string ResourceManager::vandoraHandshake(const std::string& challenge)
+{
+    vandoraLoad();
+    const char* rawKey = AY_OBFUSCATE(VANDORA_HANDSHAKE_KEY);
+    const std::string key = rawKey ? rawKey : "";
+    if (key.empty())
+        return "nokey";
+    const auto& v = g_vandoraIntegrity;
+    const std::string status = v.dev ? "dev" : (v.ok ? "ok" : "bad");
+    return status + ":" + g_crypt.sha256(key + ":" + challenge + ":" + status);
+}
 
 namespace {
 
@@ -522,8 +700,11 @@ std::string ResourceManager::readFileContents(const std::string& fileName)
 
     if (fullPath.find(AY_OBFUSCATE("/downloads")) != std::string::npos) {
         const auto dfile = g_http.getFile(fullPath.substr(10));
-        if (dfile)
-            return std::string(dfile->response.begin(), dfile->response.end());
+        if (dfile) {
+            std::string data(dfile->response.begin(), dfile->response.end());
+            vandoraCheckFile(fullPath, data, true); // Vandora
+            return data;
+        }
     }
 
     PHYSFS_File* file = PHYSFS_openRead(fullPath.c_str());
@@ -543,6 +724,8 @@ std::string ResourceManager::readFileContents(const std::string& fileName)
         buffer = decrypt(buffer);
     }
 #endif
+
+    vandoraCheckFile(fullPath, buffer, false); // Vandora
 
     return buffer;
 }

@@ -98,6 +98,15 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
+      - name: Vandora handshake key
+        shell: pwsh
+        env:
+          VANDORA_KEY: ${{ secrets.VANDORA_HANDSHAKE_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:VANDORA_KEY)) { throw "GitHub secret VANDORA_HANDSHAKE_KEY saknas" }
+          if ($env:VANDORA_KEY.Trim() -notmatch '^[0-9a-f]{64}$') { throw "VANDORA_HANDSHAKE_KEY ska vara 64 hex-tecken" }
+          Set-Content -Path src/vandora_secret.h -Encoding ascii -Value ("#pragma once`n#define VANDORA_HANDSHAKE_KEY `"" + $env:VANDORA_KEY.Trim() + "`"")
+
       - name: Export GitHub Actions cache environment variables
         uses: actions/github-script@v9
         with:
