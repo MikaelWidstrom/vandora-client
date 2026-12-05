@@ -200,10 +200,11 @@ public:
     std::string getName() { return m_name; }
     std::string getDescription() { return m_description; }
 
-private:
-    static ThingFlagAttr thingAttrToThingFlagAttr(ThingAttr attr);
     // Vandora 2026-12-05: golv laddas direkt (inte i bakgrunden), annars syns bakgrunden en stund efter teleport. Lua: vandoraSetSyncGround
     static inline bool s_vandoraSyncGround{ true };
+
+private:
+    static ThingFlagAttr thingAttrToThingFlagAttr(ThingAttr attr);
     static Size getBestTextureDimension(int w, int h, int count);
 
     void loadTexture(int animationPhase);
