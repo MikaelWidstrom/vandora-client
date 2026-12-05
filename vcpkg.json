@@ -67,8 +67,5 @@
       ]
     }
   },
-  "overrides": [
-    { "name": "openal-soft", "version": "1.24.3", "port-version": 1 }
-  ],
   "builtin-baseline": "cd61e1e26a038e82d6550a3ebbe0fbbfe7da78e3"
 }
