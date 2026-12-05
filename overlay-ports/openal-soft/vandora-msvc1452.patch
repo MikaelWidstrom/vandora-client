@@ -1,0 +1,26 @@
+--- a/alc/alc.cpp
++++ b/alc/alc.cpp
+@@ -1760,14 +1760,16 @@
+         /* Free all wet buffers. Any in use will be reallocated with an updated
+          * configuration in aluInitEffectPanning.
+          */
+-        std::ranges::for_each(context->mEffectSlotClusters
+-            | std::views::transform(&ContextBase::EffectSlotCluster::operator*)
+-            | std::views::join, [](EffectSlotBase &slot)
++        /* Vandora: plain loops, MSVC 14.52 rejects the views::transform/join version. */
++        for(auto &clusterptr : context->mEffectSlotClusters)
+         {
+-            slot.mWetBuffer.clear();
+-            slot.mWetBuffer.shrink_to_fit();
+-            slot.Wet.Buffer = {};
+-        });
++            for(EffectSlotBase &slot : *clusterptr)
++            {
++                slot.mWetBuffer.clear();
++                slot.mWetBuffer.shrink_to_fit();
++                slot.Wet.Buffer = {};
++            }
++        }
+ 
+         if(auto *slot = context->mDefaultSlot.get())
+         {
