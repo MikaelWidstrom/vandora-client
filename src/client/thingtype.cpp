@@ -837,6 +837,9 @@ const TexturePtr& ThingType::getTexture(const int animationPhase)
         // Vandora: creatures laddas direkt (inte i bakgrunden), annars ritas maskfargerna som bla rutor
         if (m_category == ThingCategoryCreature)
             async = false;
+        // Vandora 2026-12-05: golv laddas direkt, annars blinkar bakgrunden (bla pa vaning 7) forsta gangen man kommer till ett omrade
+        if (s_vandoraSyncGround && m_category == ThingCategoryItem && isGround())
+            async = false;
 
         if (!async) {
             loadTexture(animationPhase);

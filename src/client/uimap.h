@@ -28,6 +28,9 @@
 class UIMap final : public UIWidget
 {
 public:
+    // Vandora 2026-12-05: svart bakgrund dar kartan saknar golv (i stallet for havsbla pa vaning 7). Lua: vandoraSetBlackBackground
+    static inline bool s_vandoraBlackBackground{ true };
+
     UIMap();
     ~UIMap() override;
 

@@ -479,6 +479,9 @@ void Client::registerLuaFunctions()
     g_lua.bindSingletonFunction("g_paperdolls", "clear", &PaperdollManager::clear, &g_paperdolls);
 
     g_lua.bindGlobalFunction("getOutfitColor", Outfit::getColor);
+    // Vandora 2026-12-05: av/pa fran klientens Options -> Graphics
+    g_lua.bindGlobalFunction("vandoraSetSyncGround", [](const bool v) { ThingType::s_vandoraSyncGround = v; });
+    g_lua.bindGlobalFunction("vandoraSetBlackBackground", [](const bool v) { UIMap::s_vandoraBlackBackground = v; });
     g_lua.bindGlobalFunction("getAngleFromPos", Position::getAngleFromPositions);
     g_lua.bindGlobalFunction("getDirectionFromPos", Position::getDirectionFromPositions);
 
