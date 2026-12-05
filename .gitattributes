@@ -6,3 +6,5 @@
 *.ot* eol=lf 
 *.cpp eol=lf 
 *.h   eol=lf 
+*.diff -text
+*.patch -text
