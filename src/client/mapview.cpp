@@ -277,12 +277,20 @@ void MapView::drawForeground(const Rect& rect)
 
     g_drawPool.scale(g_app.getAnimatedTextScale());
     for (const auto& animatedText : g_map.getAnimatedTexts()) {
-        const auto& pos = animatedText->getPosition();
+        auto pos = animatedText->getPosition();
+        Point vandoraWalk;
+        // Vandora 2026-12-07: texten foljer en varelse (spelare/monster) som gar
+        if (const uint32_t followId = animatedText->getVandoraFollow()) {
+            if (const auto& creature = g_map.getCreatureById(followId)) {
+                pos = creature->getPosition();
+                vandoraWalk = creature->getWalkOffset();
+            }
+        }
 
         if (pos.z != m_posInfo.camera.z)
             continue;
 
-        auto p = transformPositionTo2D(pos) - m_posInfo.drawOffset;
+        auto p = transformPositionTo2D(pos) - m_posInfo.drawOffset + vandoraWalk;
         p.x *= m_posInfo.horizontalStretchFactor;
         p.y *= m_posInfo.verticalStretchFactor;
         p += rect.topLeft();

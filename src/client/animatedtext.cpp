@@ -27,6 +27,7 @@
 #include "map.h"
 #include "framework/core/eventdispatcher.h"
 #include "framework/core/graphicalapplication.h"
+#include <framework/graphics/fontmanager.h>
 
 AnimatedText::AnimatedText()
 {
@@ -34,8 +35,53 @@ AnimatedText::AnimatedText()
     m_cachedText.setAlign(Fw::AlignLeft);
 }
 
+// Vandora 2026-12-07: egen text (se animatedtext.h)
+void AnimatedText::vandoraSetup(const Color& color, const uint8_t flags, const uint16_t durationMs, const int rise, const uint32_t followId, const std::string_view font)
+{
+    m_vandora = true;
+    m_color = color;
+    m_vFlags = flags;
+    m_vDuration = std::clamp<uint16_t>(durationMs, 100, 60000);
+    m_vRise = std::clamp(rise, 0, 200);
+    m_vFollow = followId;
+    if (!font.empty()) {
+        if (const auto& f = g_fonts.getFont(font))
+            m_cachedText.setFont(f);
+    }
+}
+
 void AnimatedText::drawText(const Point& dest, const Rect& visibleRect)
 {
+    if (m_vandora) {
+        const float scale = g_app.getAnimatedTextScale();
+        const float tf = m_vDuration;
+        const float t = std::min<float>(m_animationTimer.ticksElapsed(), tf);
+        const auto& vSize = m_cachedText.getTextSize();
+
+        Point p = dest;
+        p.x += (24.f / scale - (vSize.width() / 2.f));
+        p.y += (8.f / scale);
+        if (m_vFlags & 1)
+            p.y -= static_cast<int>(m_vRise * scale * t / tf);
+        p += m_offset;
+
+        if (!visibleRect.contains({ p, vSize }))
+            return;
+
+        p.scale(scale);
+
+        float alpha = m_color.aF();
+        if ((m_vFlags & 4) && t < tf * 0.2f)
+            alpha *= t / (tf * 0.2f);
+        if ((m_vFlags & 2) && t > tf * 0.4f)
+            alpha *= std::max(0.f, 1.f - (t - tf * 0.4f) / (tf * 0.6f));
+
+        Color color = m_color;
+        color.setAlpha(alpha);
+        m_cachedText.draw(Rect{ p, vSize }, color);
+        return;
+    }
+
     const float tf = g_gameConfig.getAnimatedTextDuration(),
         tftf = g_gameConfig.getAnimatedTextDuration() * g_gameConfig.getAnimatedTextDuration();
 
@@ -71,6 +117,11 @@ void AnimatedText::onAppear()
 {
     m_animationTimer.restart();
 
+    if (m_vandora) { // Vandora 2026-12-07: egen tid
+        g_textDispatcher.scheduleEvent([self = asAnimatedText()] { g_map.removeAnimatedText(self); }, m_vDuration);
+        return;
+    }
+
     uint16_t textDuration = g_gameConfig.getAnimatedTextDuration();
     if (g_app.mustOptimize())
         textDuration /= 2;
@@ -81,6 +132,9 @@ void AnimatedText::onAppear()
 
 bool AnimatedText::merge(const AnimatedTextPtr& other)
 {
+    if (m_vandora || other->isVandora()) // Vandora 2026-12-07: egna texter slas aldrig ihop
+        return false;
+
     if (other->getColor() != m_color)
         return false;
 

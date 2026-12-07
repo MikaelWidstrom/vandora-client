@@ -228,6 +228,8 @@ void Map::addAnimatedText(const AnimatedTextPtr& txt, const Position& pos) {
 
         bool merged = false;
         for (const auto& other : m_animatedTexts) {
+            if (txt->isVandora() || other->isVandora()) // Vandora 2026-12-07
+                continue;
             if (other->getPosition() == pos) {
                 prevAnimatedText = other;
                 if (other->merge(txt)) {

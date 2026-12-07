@@ -482,6 +482,15 @@ void Client::registerLuaFunctions()
     // Vandora 2026-12-05: av/pa fran klientens Options -> Graphics
     g_lua.bindGlobalFunction("vandoraSetSyncGround", [](const bool v) { ThingType::s_vandoraSyncGround = v; });
     g_lua.bindGlobalFunction("vandoraSetBlackBackground", [](const bool v) { UIMap::s_vandoraBlackBackground = v; });
+    // Vandora 2026-12-07: egen text pa kartan (modulen game_vandora_texts, opcode 126)
+    g_lua.bindGlobalFunction("vandoraAnimatedText", [](const std::string& text, const Position& pos, const Color& color, const int flags, const int durationMs, const int rise, const uint32_t followId, const std::string& font) {
+        if (text.empty() || !pos.isValid())
+            return;
+        const auto txt = std::make_shared<AnimatedText>();
+        txt->setText(text);
+        txt->vandoraSetup(color, static_cast<uint8_t>(flags), static_cast<uint16_t>(std::clamp(durationMs, 100, 60000)), rise, followId, font);
+        g_map.addAnimatedText(txt, pos);
+    });
     g_lua.bindGlobalFunction("getAngleFromPos", Position::getAngleFromPositions);
     g_lua.bindGlobalFunction("getDirectionFromPos", Position::getDirectionFromPositions);
 

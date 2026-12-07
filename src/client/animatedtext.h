@@ -58,10 +58,23 @@ public:
 
     AnimatedTextPtr asAnimatedText() { return static_self_cast<AnimatedText>(); }
 
+    // Vandora 2026-12-07: egen text fran servern (Lua: vandoraAnimatedText, opcode 126).
+    // flags: 1 = flyter uppat, 2 = tonar ut, 4 = tonar in. Utan flaggor star texten still hela tiden.
+    void vandoraSetup(const Color& color, uint8_t flags, uint16_t durationMs, int rise, uint32_t followId, std::string_view font);
+    bool isVandora() const { return m_vandora; }
+    uint32_t getVandoraFollow() const { return m_vFollow; }
+
 private:
     Color m_color{ Color::white };
     Timer m_animationTimer;
     CachedText m_cachedText;
     Point m_offset;
     Position m_position;
+
+    // Vandora 2026-12-07
+    bool m_vandora{ false };
+    uint8_t m_vFlags{ 0 };
+    uint16_t m_vDuration{ 0 };
+    int m_vRise{ 48 };
+    uint32_t m_vFollow{ 0 };
 };
