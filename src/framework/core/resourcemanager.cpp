@@ -53,6 +53,8 @@
 #include <fstream>
 #include <sstream>
 #include <unordered_map>
+#include <thread> // Vandora 2026-12-07: vanta pa att gamla exe-filen stangts
+#include <chrono>
 #if __has_include("vandora_secret.h")
 #include "vandora_secret.h"
 #endif
@@ -1464,8 +1466,29 @@ bool ResourceManager::launchCorrect(const std::vector<std::string>& args) { // c
         return false;
     }
 
-    if (binary == m_binaryPath)
+    if (binary == m_binaryPath) {
+        // Vandora 2026-12-07: en uppdaterad exe heter "Vandora-<tid>.exe" och tar bort gamla Vandora.exe,
+        // sa spelarnas genvagar slutade fungera. Den nyaste exe-filen byter nu namn till "Vandora.exe"
+        // (gar aven medan den kor). Misslyckas det fortsatter den under sitt gamla namn.
+        const auto stem = m_binaryPath.stem().string();
+        const auto dash = stem.find('-');
+        if (dash != std::string::npos && dash > 0) {
+            const auto target = m_binaryPath.parent_path() / (stem.substr(0, dash) + m_binaryPath.extension().string());
+            std::error_code rec;
+            for (int i = 0; i < 20 && std::filesystem::exists(target, rec); ++i) {
+                std::filesystem::remove(target, rec); // gamla exe-filen kan stanga ner just nu
+                if (std::filesystem::exists(target, rec))
+                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
+            rec.clear();
+            if (!std::filesystem::exists(target, rec) && !rec) {
+                std::filesystem::rename(m_binaryPath, target, rec);
+                if (!rec)
+                    m_binaryPath = target;
+            }
+        }
         return false;
+    }
 
     g_platform.spawnProcess(binary.string(), args);
     return true;
