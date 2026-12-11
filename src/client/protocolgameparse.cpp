@@ -2624,7 +2624,7 @@ void ProtocolGame::parsePlayerStats(const InputMessagePtr& msg) const
     }
 
     const uint64_t experience = g_game.getFeature(Otc::GameDoubleExperience) ? msg->getU64() : msg->getU32();
-    const uint16_t level = g_game.getFeature(Otc::GameLevelU16) ? msg->getU16() : msg->getU8();
+    const uint32_t level = msg->getU32(); // Vandora: level som u32 (max level 1 000 000)
     const uint16_t levelPercent = g_game.getFeature(Otc::GameLevelPercentU16) ? msg->getU16() : static_cast<uint16_t>(msg->getU8());
 
     if (g_game.getFeature(Otc::GameExperienceBonus)) {
@@ -2904,7 +2904,7 @@ void ProtocolGame::parseTalk(const InputMessagePtr& msg)
         msg->getU8(); // suffix
     }
 
-    const uint16_t level = g_game.getFeature(Otc::GameMessageLevel) ? msg->getU16() : 0;
+    const uint32_t level = g_game.getFeature(Otc::GameMessageLevel) ? msg->getU32() : 0; // Vandora: u32
 
     auto messageByte = msg->getU8();
     const Otc::MessageMode mode = Proto::translateMessageModeFromServer(messageByte);
@@ -4979,7 +4979,7 @@ void ProtocolGame::parseTaskBoardWeeklyData(const InputMessagePtr& msg)
 
     const bool hasGeneratedTasks = anyCreatureTotalKills > 0 || anyCreatureCurrentKills > 0 || killTasksCount > 0 || deliveryTasksCount > 0 || weeklyProgressFinished != 0;
     headerData.difficulty = hasGeneratedTasks ? std::clamp<uint8_t>(difficultyMultiplier + 1, 1, 4) : 0;
-    headerData.currentPlayerLevel = m_localPlayer ? m_localPlayer->getLevel() : 0;
+    headerData.currentPlayerLevel = static_cast<uint16_t>(std::min<uint32_t>(m_localPlayer ? m_localPlayer->getLevel() : 0, 0xFFFF)); // Vandora
     headerData.remainingDays = getRemainingDaysUntil(resetTimestamp);
     headerData.totalTaskSlots = weeklyTaskExpansion != 0 ? TASK_BOARD_WEEKLY_EXPANDED_SLOTS : TASK_BOARD_WEEKLY_BASE_SLOTS;
     headerData.extraSlot = weeklyTaskExpansion != 0 ? 1 : 0;
@@ -5589,7 +5589,7 @@ void ProtocolGame::parseCyclopediaCharacterInfo(const InputMessagePtr& msg)
         {
             msg->getString(); // player name
             msg->getString(); // player vocation name
-            msg->getU16(); // player level
+            msg->getU32(); // player level (Vandora: u32)
             getOutfit(msg, false);
             msg->getU8(); // ???
             if (g_game.getFeature(Otc::GameTournamentPackets)) {
@@ -5602,7 +5602,7 @@ void ProtocolGame::parseCyclopediaCharacterInfo(const InputMessagePtr& msg)
         {
             CyclopediaCharacterGeneralStats stats;
             stats.experience = msg->getU64();
-            stats.level = msg->getU16();
+            stats.level = msg->getU32(); // Vandora: u32
             stats.levelPercent = g_game.getFeature(Otc::GameLevelPercentU16) ? msg->getU16() / 100 : msg->getU8();
             stats.baseExpGain = msg->getU16();
             if (g_game.getFeature(Otc::GameTournamentPackets)) {
@@ -7325,7 +7325,7 @@ void ProtocolGame::parseHighscores(const InputMessagePtr& msg)
     const uint16_t totalPages = msg->getU16();
 
     const uint8_t sizeEntries = msg->getU8();
-    std::vector<std::tuple<uint32_t, std::string, std::string, uint8_t, std::string, uint16_t, uint8_t, uint64_t>> highscores;
+    std::vector<std::tuple<uint32_t, std::string, std::string, uint8_t, std::string, uint32_t, uint8_t, uint64_t>> highscores;
 
     for (auto i = 0; i < sizeEntries; ++i) {
         const uint32_t rank = msg->getU32();
@@ -7333,7 +7333,7 @@ void ProtocolGame::parseHighscores(const InputMessagePtr& msg)
         const auto& title = msg->getString();
         const uint8_t vocation = msg->getU8();
         const auto& world = msg->getString();
-        const uint16_t level = msg->getU16();
+        const uint32_t level = msg->getU32(); // Vandora: u32
         const uint8_t isPlayer = msg->getU8();
         const uint64_t points = msg->getU64();
         highscores.emplace_back(rank, name, title, vocation, world, level, isPlayer, points);

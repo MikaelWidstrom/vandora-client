@@ -482,7 +482,7 @@ struct StoreData
 struct CyclopediaCharacterGeneralStats
 {
     uint64_t experience;
-    uint16_t level;
+    uint32_t level; // Vandora: u32
     uint16_t levelPercent;
     uint16_t baseExpGain;
     uint16_t lowLevelExpBonus;
