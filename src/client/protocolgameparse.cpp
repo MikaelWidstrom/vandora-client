@@ -5782,6 +5782,12 @@ void ProtocolGame::parseCyclopediaCharacterInfo(const InputMessagePtr& msg)
             msg->getString(); // player vocation name
             msg->getU32(); // player level (Vandora: u32)
             getOutfit(msg, false);
+            if (g_game.getFeature(Otc::GameWingsAurasEffectsShader)) { // Vandora: servern skickar dem aven har
+                msg->getU16(); // wings
+                msg->getU16(); // aura
+                msg->getU16(); // effect
+                msg->getString(); // shader
+            }
             msg->getU8(); // ???
             if (g_game.getFeature(Otc::GameTournamentPackets)) {
                 msg->getU8(); // ???
