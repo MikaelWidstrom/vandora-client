@@ -7,6 +7,7 @@ on:
   push:
     branches:
       - vandora
+      - vandora-1540
 
 permissions:
   contents: read
