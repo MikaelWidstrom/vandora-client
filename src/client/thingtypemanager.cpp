@@ -311,7 +311,12 @@ bool ThingTypeManager::loadStaticData(const std::string& file)
         std::stringstream datFileStream;
         g_resources.readFileStream(g_resources.resolvePath(fmt::format("{}{}", file, staticDataFile)), datFileStream);
         auto staticDataLib = staticdata::Staticdata();
-        if (!staticDataLib.ParseFromIstream(&datFileStream)) {
+        const std::string staticDataBytes = datFileStream.str();
+        auto modernDataLib = staticdata::Staticdata1540();
+        if (g_game.getClientVersion() >= 1540 && modernDataLib.ParseFromString(staticDataBytes)) { // Vandora 15.40
+            staticDataLib.mutable_monsters()->Swap(modernDataLib.mutable_monsters());
+            staticDataLib.mutable_bosses()->Swap(modernDataLib.mutable_bosses());
+        } else if (!staticDataLib.ParseFromString(staticDataBytes)) {
             throw stdext::exception("Couldn't parse staticdata lib.");
         }
 

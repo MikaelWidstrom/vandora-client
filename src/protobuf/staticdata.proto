@@ -10,6 +10,13 @@ message Staticdata {
 	repeated Quest quests = 5;
 }
 
+// Vandora 15.40: monsterklasser som falt 2 flyttade de foljande listorna.
+// Bara listorna som klienten laser ar med.
+message Staticdata1540 {
+	repeated Creature monsters = 1;
+	repeated Creature bosses = 5;
+}
+
 message Outfit {
 	optional int32 looktype = 1;
 	optional OutfitColors colors = 2;
