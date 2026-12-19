@@ -66,6 +66,7 @@ namespace Proto
         GameServerSupplyStash = 41,
         GameServerSpecialContainer = 42,
         GameServerPartyAnalyzer = 43,
+        GameServerUnlockedSpells = 46, // Vandora 15.40
         GameServerTeamFinderTeamLeader = 44, /* Unused */
         GameServerTeamFinderTeamMember = 45, /* Unused */
 

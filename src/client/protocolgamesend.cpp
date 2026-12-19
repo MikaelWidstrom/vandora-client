@@ -359,6 +359,9 @@ void ProtocolGame::sendMove(const Position& fromPos, const uint16_t thingId, con
         msg->addU16(count);
     else
         msg->addU8(static_cast<uint8_t>(count));
+    if (g_game.getClientVersion() >= 1540) {
+        msg->addU8(0); // Vandora 15.40
+    }
     send(msg);
 }
 
@@ -583,6 +586,9 @@ void ProtocolGame::sendTalk(const Otc::MessageMode mode, const uint16_t channelI
     }
 
     msg->addString(message);
+    if (g_game.getClientVersion() >= 1540) {
+        msg->addU8(0); // Vandora 15.40: sikte, 0 = framat
+    }
     send(msg);
 }
 
@@ -743,8 +749,13 @@ void ProtocolGame::sendPartyAnalyzerAction(const uint8_t action, const std::vect
     msg->addU8(Proto::ClientPartyAnalyzerAction); // 43
     msg->addU8(action);
 
+    const bool modernAnalyzer = g_game.getClientVersion() >= 1540;
+    if (modernAnalyzer && action == 1) {
+        msg->addU8(0); // Vandora 15.40: pristyp
+    }
+
     // Only add items data for PARTYANALYZERACTION_PRICEVALUE (action 3)
-    if (action == 3) { // PARTYANALYZERACTION_PRICEVALUE
+    if (action == (modernAnalyzer ? 2 : 3)) { // PARTYANALYZERACTION_PRICEVALUE
         msg->addU16(static_cast<uint16_t>(items.size()));
         for (const auto& [itemId, price] : items) {
             msg->addU16(itemId);
@@ -767,6 +778,9 @@ void ProtocolGame::sendInviteToOwnChannel(const std::string_view name)
     const auto& msg = std::make_shared<OutputMessage>();
     msg->addU8(Proto::ClientInviteToOwnChannel);
     msg->addString(name);
+    if (g_game.getClientVersion() >= 1540) {
+        msg->addU16(0); // Vandora 15.40
+    }
     send(msg);
 }
 
@@ -775,6 +789,9 @@ void ProtocolGame::sendExcludeFromOwnChannel(const std::string_view name)
     const auto& msg = std::make_shared<OutputMessage>();
     msg->addU8(Proto::ClientExcludeFromOwnChannel);
     msg->addString(name);
+    if (g_game.getClientVersion() >= 1540) {
+        msg->addU16(0); // Vandora 15.40
+    }
     send(msg);
 }
 
@@ -836,6 +853,9 @@ void ProtocolGame::sendRequestOutfit()
 {
     const auto& msg = std::make_shared<OutputMessage>();
     msg->addU8(Proto::ClientRequestOutfit);
+    if (g_game.getClientVersion() >= 1540) {
+        msg->addU8(0); // Vandora 15.40: eget utseende
+    }
     send(msg);
 }
 
@@ -1276,6 +1296,9 @@ void ProtocolGame::sendBuyStoreOffer(const uint32_t offerId, const uint8_t actio
     const auto& msg = std::make_shared<OutputMessage>();
     msg->addU8(Proto::ClientBuyStoreOffer);
     msg->addU32(offerId);
+    if (g_game.getClientVersion() >= 1540) {
+        msg->addU8(0); // Vandora 15.40: betala inte med Cosmetic Tokens
+    }
     msg->addU8(action);
     if (action > 0 && action < 6) {
         msg->addString(name);
@@ -1496,12 +1519,18 @@ void ProtocolGame::sendPreyRequest()
 {
     const auto& msg = std::make_shared<OutputMessage>();
     msg->addU8(Proto::ClientPreyRequest);
+    if (g_game.getClientVersion() >= 1540) {
+        msg->addU8(0x0A); // Vandora 15.40
+    }
     send(msg);
 }
 
 void ProtocolGame::sendOpenPortableForge() {
     const auto& msg = std::make_shared<OutputMessage>();
     msg->addU8(Proto::ClientPreyRequest);
+    if (g_game.getClientVersion() >= 1540) {
+        msg->addU8(0x46); // Vandora 15.40
+    }
     send(msg);
 }
 
@@ -1525,6 +1554,9 @@ void ProtocolGame::sendForgeRequest(Otc::ForgeAction_t actionType, bool converge
 void ProtocolGame::sendForgeBrowseHistoryRequest(uint16_t page) {
     const auto& msg = std::make_shared<OutputMessage>();
     msg->addU8(Proto::ClientForgeBrowseHistory);
+    if (g_game.getClientVersion() >= 1540) {
+        msg->addU16(0); // Vandora 15.40
+    }
     msg->addU8(page);
     send(msg);
 }
@@ -1660,7 +1692,11 @@ void ProtocolGame::sendStashStow(const Position& position, const uint16_t itemId
     msg->addU8(stackpos);
 
     if (action == Otc::Supply_Stash_Actions_t::SUPPLY_STASH_ACTION_STOW_ITEM) {
-        msg->addU32(count);
+        if (g_game.getClientVersion() >= 1540) {
+            msg->addU8(static_cast<uint8_t>(std::min<uint32_t>(count, 0xFF))); // Vandora 15.40
+        } else {
+            msg->addU32(count);
+        }
     }
 
     send(msg);
@@ -1675,8 +1711,16 @@ void ProtocolGame::sendHighscoreInfo(const uint8_t action, const uint8_t categor
     msg->addU32(vocation);
     msg->addString(world);
     msg->addU8(worldType);
-    msg->addU8(battlEye);
-    msg->addU16(page);
+    if (g_game.getClientVersion() >= 1540) { // Vandora 15.40: tre u8 efter varlden, sidan bara for listan
+        msg->addU8(0);
+        msg->addU8(battlEye);
+        if (action == 0) {
+            msg->addU16(page);
+        }
+    } else {
+        msg->addU8(battlEye);
+        msg->addU16(page);
+    }
     msg->addU8(totalPages);
     send(msg);
 }
@@ -1688,6 +1732,11 @@ void ProtocolGame::sendTaskBoardAction(const uint8_t option, const uint16_t valu
     msg->addU8(option);
     switch (option) {
         case Otc::TASK_BOARD_OPTION_BOUNTY_CHANGE_DIFFICULTY:
+            msg->addU8(static_cast<uint8_t>(std::clamp<uint16_t>(value, 0, std::numeric_limits<uint8_t>::max())));
+            if (g_game.getClientVersion() >= 1540) {
+                msg->addU8(0); // Vandora 15.40: Elite
+            }
+            break;
         case Otc::TASK_BOARD_OPTION_BOUNTY_SELECT_TASK:
         case Otc::TASK_BOARD_OPTION_BOUNTY_TALISMAN_UPGRADE:
         case Otc::TASK_BOARD_OPTION_WEEKLY_DELIVER:
@@ -1695,10 +1744,19 @@ void ProtocolGame::sendTaskBoardAction(const uint8_t option, const uint16_t valu
             msg->addU8(static_cast<uint8_t>(std::clamp<uint16_t>(value, 0, std::numeric_limits<uint8_t>::max())));
             break;
         case Otc::TASK_BOARD_OPTION_HUNTING_SHOP_BUY_OFFER:
+            if (g_game.getClientVersion() >= 1540) {
+                msg->addU16(value); // Vandora 15.40
+                break;
+            }
             msg->addU8(static_cast<uint8_t>(std::clamp<uint16_t>(value, 0, std::numeric_limits<uint8_t>::max())));
             msg->addU8(static_cast<uint8_t>(std::clamp<uint16_t>(extraValue, 0, std::numeric_limits<uint8_t>::max())));
             break;
         case Otc::TASK_BOARD_OPTION_PREFERRED_UNLOCK:
+            if (g_game.getClientVersion() >= 1540) {
+                break; // Vandora 15.40: inget varde
+            }
+            msg->addU16(value);
+            break;
         case Otc::TASK_BOARD_OPTION_PREFERRED_CLEAR:
         case Otc::TASK_BOARD_OPTION_UNWANTED_CLEAR:
             msg->addU16(value);

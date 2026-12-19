@@ -491,7 +491,25 @@ void ProtocolGame::parseMessage(const InputMessagePtr& msg)
                 case Proto::GameServerTaskHuntingBasicData:
                     parseTaskHuntingBasicData(msg);
                     break;
+                case Proto::GameServerUnlockedSpells: { // Vandora 15.40: spells man kan (anvands inte an)
+                    const uint16_t spellCount = msg->getU16();
+                    for (auto i = 0; i < spellCount; ++i) {
+                        msg->getU16();
+                    }
+                    break;
+                }
                 case Proto::GameServerTaskHuntingData:
+                    if (g_game.getClientVersion() >= 1540) { // Vandora 15.40: 0xBB ar perk shaping (anvands inte)
+                        msg->getU16();
+                        msg->getU8();
+                        msg->getU8();
+                        const uint8_t offerCount = msg->getU8();
+                        for (auto i = 0; i < offerCount; ++i) {
+                            msg->getU16();
+                            msg->getU8();
+                        }
+                        break;
+                    }
                     parseTaskHuntingData(msg);
                     break;
                 case Proto::GameServerBosstiaryCooldownTimer:
@@ -859,7 +877,29 @@ void ProtocolGame::parseStoreButtonIndicators(const InputMessagePtr& msg)
 
 void ProtocolGame::parseSetStoreDeepLink(const InputMessagePtr& msg)
 {
-    msg->getU8(); // currentlyFeaturedServiceType
+    const uint8_t actionType = msg->getU8(); // currentlyFeaturedServiceType
+    if (g_game.getClientVersion() >= 1540) { // Vandora 15.40: samma mal som i 0xFB, sedan tva u8 (anvands inte)
+        switch (actionType) {
+            case Otc::Store_Type_Actions_t::OPEN_PREMIUM_BOOST:
+            case Otc::Store_Type_Actions_t::OPEN_USEFUL_THINGS:
+                msg->getU8();
+                break;
+            case Otc::Store_Type_Actions_t::OPEN_CATEGORY:
+                msg->getString();
+                msg->getString();
+                break;
+            case Otc::Store_Type_Actions_t::OPEN_OFFER:
+                msg->getU32();
+                break;
+            case Otc::Store_Type_Actions_t::OPEN_SEARCH:
+                msg->getString();
+                break;
+            default:
+                break;
+        }
+        msg->getU8();
+        msg->getU8();
+    }
 }
 
 void ProtocolGame::parseBlessings(const InputMessagePtr& msg) const
@@ -880,6 +920,9 @@ void ProtocolGame::parsePreset(const InputMessagePtr& msg)
 void ProtocolGame::parseRequestPurchaseData(const InputMessagePtr& msg)
 {
     msg->getU32(); // transactionId
+    if (g_game.getClientVersion() >= 1540) {
+        msg->getU8(); // Vandora 15.40: bool
+    }
     msg->getU8(); // productType
 }
 
@@ -898,6 +941,21 @@ void ProtocolGame::parseResourceBalance(const InputMessagePtr& msg) const
         case Otc::RESOURCE_SOULSEALS:
             value = msg->getU32();
             break;
+        // Vandora: servern skickar u32 (0x3C, 0x50, 0x58, 0x59)
+        case Otc::RESOURCE_NPC_STORAGE_TRADE:
+        case Otc::RESOURCE_WHEEL_POINTS:
+        case static_cast<Otc::ResourceTypes_t>(0x58):
+        case static_cast<Otc::ResourceTypes_t>(0x59):
+            value = g_game.getClientVersion() >= 1525 ? msg->getU32() : msg->getU64();
+            break;
+        case Otc::RESOURE_COIN_NORMAL: // samma nummer anvands i klienten for mynten i 0xDF
+            if (g_game.getClientVersion() >= 1540) {
+                msg->getU32();
+                return;
+            }
+            value = msg->getU64();
+            break;
+
         default:
             value = msg->getU64();
             break;
@@ -1130,6 +1188,13 @@ void ProtocolGame::parseStoreOffers(const InputMessagePtr& msg)
                 }
 
                 offer.unknownByte2 = msg->getU8();
+                if (g_game.getClientVersion() >= 1540) { // Vandora 15.40
+                    if (offer.unknownByte2 == Otc::GameStoreInfoStatesType_t::STATE_SALE) {
+                        msg->getU32(); // rean slutar
+                        msg->getU32(); // ordinarie pris
+                    }
+                    msg->getU8(); // bool: Cosmetic Tokens
+                }
                 offer.type = msg->getU8();
 
                 if (offer.type == Otc::GameStoreInfoType_t::SHOW_NONE) {
@@ -1201,6 +1266,9 @@ void ProtocolGame::parseStoreOffers(const InputMessagePtr& msg)
                 if (subOffer.state == Otc::GameStoreInfoStatesType_t::STATE_SALE) {
                     subOffer.validUntil = msg->getU32();
                     subOffer.basePrice = msg->getU32();
+                }
+                if (g_game.getClientVersion() >= 1540) {
+                    msg->getU8(); // Vandora 15.40, bool: Cosmetic Tokens
                 }
                 offer.subOffers.push_back(subOffer);
             }
@@ -1938,7 +2006,14 @@ void ProtocolGame::parseMagicEffect(const InputMessagePtr& msg)
         uint8_t effectType = msg->getU8();
         while (effectType != Otc::MAGIC_EFFECTS_END_LOOP) {
             switch (effectType) {
-                case Otc::MAGIC_EFFECTS_DELAY:
+                case Otc::MAGIC_EFFECTS_DELAY: {
+                    if (g_game.getClientVersion() >= 1540) {
+                        msg->getU16(); // Vandora 15.40
+                    } else {
+                        msg->getU8();
+                    }
+                    break;
+                }
                 case Otc::MAGIC_EFFECTS_DELTA: {
                     msg->getU8(); // ?
                     break;
@@ -2347,7 +2422,7 @@ void ProtocolGame::setCreatureVocation(const InputMessagePtr& msg, const uint32_
     creature->setVocation(vocationId);
 }
 
-void ProtocolGame::addCreatureIcon(const InputMessagePtr& msg, const uint32_t creatureId) const
+void ProtocolGame::addCreatureIcon(const InputMessagePtr& msg, const uint32_t creatureId, const bool withExtraList) const
 {
     const uint8_t sizeIcons = msg->getU8();
     std::vector<std::tuple<uint8_t, uint8_t, uint16_t>> icons; // icon, category, count
@@ -2355,7 +2430,17 @@ void ProtocolGame::addCreatureIcon(const InputMessagePtr& msg, const uint32_t cr
         const uint8_t icon = msg->getU8(); // icon.serialize()
         const uint8_t category = msg->getU8(); // icon.category -- 0x00 = monster // 0x01 = player?
         const uint16_t count = msg->getU16(); // icon.count
+        if (g_game.getClientVersion() >= 1540) {
+            msg->getU8(); // Vandora 15.40: bool
+        }
         icons.emplace_back(icon, category, count);
+    }
+
+    if (withExtraList && g_game.getClientVersion() >= 1540) { // Vandora 15.40
+        const uint8_t extraCount = msg->getU8();
+        for (auto i = 0; i < extraCount; ++i) {
+            msg->getU8();
+        }
     }
 
     const auto& creature = g_map.getCreatureById(creatureId);
@@ -2411,8 +2496,15 @@ void ProtocolGame::parseCreatureData(const InputMessagePtr& msg)
             setCreatureVocation(msg, creatureId);
             break;
         case 14: // creature icons
-            addCreatureIcon(msg, creatureId);
+            addCreatureIcon(msg, creatureId, false);
             break;
+        case 15: { // Vandora 15.40: bara den extra listan
+            const uint8_t extraCount = msg->getU8();
+            for (auto i = 0; i < extraCount; ++i) {
+                msg->getU8();
+            }
+            break;
+        }
     }
 }
 
@@ -2682,6 +2774,12 @@ void ProtocolGame::parsePlayerStats(const InputMessagePtr& msg) const
         }
     }
 
+    if (g_game.getClientVersion() >= 1540) { // Vandora 15.40: tre u16 avslutar 0xA0
+        msg->getU16();
+        msg->getU16();
+        msg->getU16();
+    }
+
     m_localPlayer->setHealth(health, maxHealth);
     m_localPlayer->setFreeCapacity(freeCapacity);
     m_localPlayer->setTotalCapacity(totalCapacity);
@@ -2752,7 +2850,13 @@ void ProtocolGame::parsePlayerSkills(const InputMessagePtr& msg) const
     }
 
     if (g_game.getFeature(Otc::GameConcotions)) {
-        msg->getU8();
+        const uint8_t boostCount = msg->getU8();
+        if (g_game.getClientVersion() >= 1540) { // Vandora 15.40: specialiserad magic level per element
+            for (auto i = 0; i < boostCount; ++i) {
+                msg->getU8(); // element
+                msg->getU16(); // bonus
+            }
+        }
     }
 
     if (g_game.getFeature(Otc::GameForgeSkillStats)) {
@@ -2847,6 +2951,10 @@ void ProtocolGame::parsePlayerState(const InputMessagePtr& msg) const
 void ProtocolGame::parsePlayerCancelAttack(const InputMessagePtr& msg)
 {
     const uint32_t seq = g_game.getFeature(Otc::GameAttackSeq) ? msg->getU32() : 0;
+    if (g_game.getClientVersion() >= 1540) {
+        msg->getU32(); // Vandora 15.40
+    }
+
     g_game.processAttackCancel(seq);
 }
 
@@ -3488,11 +3596,17 @@ void ProtocolGame::parseBestiaryOverview(const InputMessagePtr& msg)
 
     for (auto i = 0; i < raceSize; ++i) {
         const uint16_t raceId = msg->getU16();
+        if (g_game.getClientVersion() >= 1540) {
+            msg->getU8(); // Vandora 15.40: bool
+        }
         const uint8_t progress = msg->getU8();
         uint8_t occurrence = 0;
         uint16_t creatureAnimusMasteryBonus = 0;
         if (progress > 0) {
             occurrence = msg->getU8();
+            if (g_game.getClientVersion() >= 1540) {
+                msg->getU8(); // Vandora 15.40
+            }
         }
         if (g_game.getClientVersion() >= 1340) {
             creatureAnimusMasteryBonus = msg->getU16(); // Creature Animous Bonus
@@ -3532,22 +3646,32 @@ void ProtocolGame::parseBestiaryMonsterData(const InputMessagePtr& msg)
     data.thirdDifficulty = msg->getU16();
     data.secondUnlock = msg->getU16();
     data.lastProgressKillCount = msg->getU16();
-    data.difficulty = msg->getU8();
-    data.ocorrence = msg->getU8();
+    data.difficulty = 0;
+    data.ocorrence = 0;
 
-    const uint8_t lootCount = msg->getU8();
-    for (auto i = 0; i < lootCount; ++i) {
-        LootItem lootItem;
-        lootItem.itemId = msg->getU16();
-        lootItem.diffculty = msg->getU8();
-        lootItem.specialEvent = msg->getU8();
+    // Vandora 15.40: en bool, och svarighet/loot forst fran steg 1
+    const bool modernBestiary = g_game.getClientVersion() >= 1540;
+    if (modernBestiary) {
+        msg->getU8();
+    }
+    if (!modernBestiary || data.currentLevel > 0) {
+        data.difficulty = msg->getU8();
+        data.ocorrence = msg->getU8();
 
-        const bool shouldAddItem = lootItem.itemId != 0;
-        if (shouldAddItem) {
-            lootItem.name = msg->getString();
-            lootItem.amount = msg->getU8();
+        const uint8_t lootCount = msg->getU8();
+        for (auto i = 0; i < lootCount; ++i) {
+            LootItem lootItem;
+            lootItem.itemId = msg->getU16();
+            lootItem.diffculty = msg->getU8();
+            lootItem.specialEvent = msg->getU8();
+
+            const bool shouldAddItem = lootItem.itemId != 0;
+            if (shouldAddItem) {
+                lootItem.name = msg->getString();
+                lootItem.amount = msg->getU8();
+            }
+            data.loot.emplace_back(lootItem);
         }
-        data.loot.emplace_back(lootItem);
     }
 
     if (data.currentLevel > 1) {
@@ -3650,6 +3774,12 @@ void ProtocolGame::parseBestiaryCharmsData(const InputMessagePtr& msg)
         uint32_t raceId;
         if (g_game.getClientVersion() >= 1410) {
             raceId = msg->getU32();
+            if (g_game.getClientVersion() >= 1540) { // Vandora 15.40: u16 ras, bool, bool; andra bool: u8
+                if ((raceId >> 24) != 0) {
+                    msg->getU8();
+                }
+                raceId &= 0xFFFF;
+            }
         } else {
             raceId = msg->getU16();
         }
@@ -3884,7 +4014,11 @@ void ProtocolGame::parseCreaturesMark(const InputMessagePtr& msg)
         squareColor = msg->getU8();
     } else {
         squareType = msg->getU8();
-        squareColor = msg->getU8();
+        squareColor = 0;
+        // Vandora 15.40: fargen kommer bara efter typ 1-3
+        if (g_game.getClientVersion() < 1540 || (squareType >= 1 && squareType <= 3)) {
+            squareColor = msg->getU8();
+        }
     }
 
     if (!creature) {
@@ -3903,6 +4037,10 @@ void ProtocolGame::parseCreaturesMark(const InputMessagePtr& msg)
         return;
     }
 
+    if (squareType == 3 && g_game.getClientVersion() >= 1540) {
+        return; // Vandora 15.40: slag med vapen, ingen ruta
+    }
+
     if (squareType == 2) {
         creature->showStaticSquare(Color::from8bit(squareColor != 0 ? squareColor : 1));
     } else {
@@ -3913,7 +4051,15 @@ void ProtocolGame::parseCreaturesMark(const InputMessagePtr& msg)
 void ProtocolGame::parseCreatureType(const InputMessagePtr& msg)
 {
     const uint32_t creatureId = msg->getU32();
-    const uint8_t type = msg->getU8();
+    uint8_t type = msg->getU8();
+    uint32_t masterId = 0;
+    // Vandora: servern skickar agarens id for summons
+    if (g_game.getClientVersion() >= 1281 && type == Proto::CreatureTypeSummonOwn) {
+        masterId = msg->getU32();
+        if (m_localPlayer->getId() != masterId) {
+            type = Proto::CreatureTypeSummonOther;
+        }
+    }
 
     const auto& creature = g_map.getCreatureById(creatureId);
     if (!creature) {
@@ -3921,6 +4067,9 @@ void ProtocolGame::parseCreatureType(const InputMessagePtr& msg)
         return;
     }
 
+    if (masterId != 0) {
+        creature->setMasterId(masterId);
+    }
     creature->setType(type);
 }
 
@@ -4203,7 +4352,7 @@ CreaturePtr ProtocolGame::getCreature(const InputMessagePtr& msg, int type) cons
         const uint16_t speed = msg->getU16();
 
         if (g_game.getClientVersion() >= 1281) {
-            addCreatureIcon(msg, creature->getId());
+            addCreatureIcon(msg, creature->getId(), true); // Vandora 15.40
         }
 
         const uint8_t skull = msg->getU8();
@@ -4545,7 +4694,10 @@ void ProtocolGame::parseBestiaryTracker(const InputMessagePtr& msg)
         const uint16_t firstUnlock = msg->getU16();
         const uint16_t secondUnlock = msg->getU16();
         const uint16_t lastUnlock = msg->getU16();
-        const uint8_t status = msg->getU8();
+        uint8_t status = msg->getU8();
+        if (g_game.getClientVersion() >= 1540 && status == 1) {
+            status = 4; // Vandora 15.40: bool, 4 = klar i modulerna
+        }
         trackerData.emplace_back(raceID, killCount, firstUnlock, secondUnlock, lastUnlock, status);
     }
 
@@ -4851,10 +5003,22 @@ void ProtocolGame::parseTaskBoardBountyData(const InputMessagePtr& msg)
         monster.raceId = msg->getU16();
         monster.totalKills = msg->getU16();
         monster.rewardXp = msg->getU32();
-        monster.rewardPoints = msg->getU8();
+        if (g_game.getClientVersion() >= 1540) { // Vandora 15.40
+            msg->getU32(); // exp for Elite
+            monster.rewardPoints = static_cast<uint8_t>(std::min<uint16_t>(msg->getU16(), 255));
+        } else {
+            monster.rewardPoints = msg->getU8();
+        }
         monster.currentKills = msg->getU16();
         const auto bountyState = msg->getU8(); // retail button state: 0 available, 1 active, 2 claimable, 3 claimed/completed
         monster.rarity = std::min<uint8_t>(msg->getU8(), 2);
+        if (g_game.getClientVersion() >= 1540) { // Vandora 15.40: Elite, poang, tva bool, dust
+            msg->getU8();
+            msg->getU16();
+            msg->getU8();
+            msg->getU8();
+            msg->getU16();
+        }
         // Server does not expose per-monster reroll reward; assume 1 for UI display.
         monster.rewardReroll = 1;
         monster.isActive = (bountyState == 1 || bountyState == 2) ? 1 : 0;
@@ -4866,6 +5030,9 @@ void ProtocolGame::parseTaskBoardBountyData(const InputMessagePtr& msg)
     const auto rerollMode = static_cast<Otc::TaskBoardBountyRerollMode_t>(msg->getU8());
     headerData.claimDaily = rerollMode == Otc::TASK_BOARD_BOUNTY_REROLL_DAILY_CLAIMABLE ? 1 : 0;
     headerData.difficulty = std::clamp<uint8_t>(msg->getU8() + 1, 1, 4);
+    if (g_game.getClientVersion() >= 1540) {
+        msg->getU8(); // Vandora 15.40: Elite-valet
+    }
 
     talismans.reserve(TASK_BOARD_TALISMAN_PATHS);
     for (uint8_t i = 0; std::cmp_less(i, TASK_BOARD_TALISMAN_PATHS); ++i) {
@@ -4895,6 +5062,10 @@ void ProtocolGame::parseTaskBoardBountyData(const InputMessagePtr& msg)
         slot.unwanted = msg->getU16();
         slot.price = 0;
         preferredSlots.emplace_back(slot);
+    }
+
+    if (g_game.getClientVersion() >= 1540) {
+        msg->getU8(); // Vandora 15.40: hogsta antal Reroll Tokens
     }
 
     std::vector<std::map<std::string, uint32_t>> monsterData;
@@ -4946,6 +5117,9 @@ void ProtocolGame::parseTaskBoardWeeklyData(const InputMessagePtr& msg)
         task.raceId = msg->getU16();
         task.total = msg->getU16();
         task.current = msg->getU16();
+        if (g_game.getClientVersion() >= 1540) {
+            msg->getU8(); // Vandora 15.40: klar
+        }
         task.state = (task.total > 0 && task.current >= task.total) ? 1 : 0;
         monsters.emplace_back(task);
     }
@@ -5015,6 +5189,15 @@ void ProtocolGame::parseTaskBoardShopData(const InputMessagePtr& msg)
 
         const auto offerType = static_cast<Otc::TaskBoardShopOfferType_t>(msg->getU8());
         item.offerType = static_cast<uint8_t>(offerType);
+
+        if (g_game.getClientVersion() >= 1540 && item.offerType >= 5) { // Vandora 15.40: Elite-erbjudanden (skickas inte av Vandora)
+            if (item.offerType == 5) {
+                msg->getU16();
+            }
+            msg->getU32();
+            msg->getU8();
+            continue;
+        }
 
         if (offerType == Otc::TASK_BOARD_SHOP_OFFER_BONUS_PROMOTION) {
             const uint16_t purchasedDisplayValue = msg->getU16();
@@ -5499,6 +5682,11 @@ void ProtocolGame::parseBlessDialog(const InputMessagePtr& msg)
 void ProtocolGame::parseRestingAreaState(const InputMessagePtr& msg)
 {
     const uint8_t zone = msg->getU8();
+    if (g_game.getClientVersion() >= 1540) { // Vandora 15.40: bara en bool
+        g_lua.callGlobalField("g_game", "onRestingAreaState", zone, 0, std::string("Resting Area"));
+        return;
+    }
+
     const uint8_t state = msg->getU8();
     const auto& message = msg->getString();
 
@@ -5514,6 +5702,9 @@ void ProtocolGame::parseUpdateImpactTracker(const InputMessagePtr& msg)
     std::string target = "";  // Default empty target
 
     if (analyzerType == 1) {  // ANALYZER_DAMAGE_DEALT
+        if (g_game.getClientVersion() >= 1540) {
+            msg->getU32(); // Vandora 15.40
+        }
         effect = msg->getU8();  // Element/combat type
     } else if (analyzerType == 2) {  // ANALYZER_DAMAGE_RECEIVED
         effect = msg->getU8();  // Element/combat type
@@ -5653,6 +5844,12 @@ void ProtocolGame::parseCyclopediaCharacterInfo(const InputMessagePtr& msg)
                 combats.emplace_back(element, specializedMagicLevel);
             }
 
+            if (g_game.getClientVersion() >= 1540) { // Vandora 15.40: tre u16 avslutar
+                msg->getU16();
+                msg->getU16();
+                msg->getU16();
+            }
+
             g_game.processCyclopediaCharacterGeneralStats(stats, skills, combats);
             break;
         }
@@ -5770,6 +5967,19 @@ void ProtocolGame::parseCyclopediaCharacterInfo(const InputMessagePtr& msg)
         }
         case Otc::CYCLOPEDIA_CHARACTERINFO_ACHIEVEMENTS:
         {
+            // Vandora: lases (visas inte)
+            msg->getU16(); // poang
+            msg->getU16(); // hemliga
+            const uint16_t achievementCount = msg->getU16();
+            for (auto i = 0; i < achievementCount; ++i) {
+                msg->getU16(); // id
+                msg->getU32(); // tid
+                if (msg->getU8() != 0) {
+                    msg->getString();
+                    msg->getString();
+                    msg->getU8();
+                }
+            }
             break;
         }
         case Otc::CYCLOPEDIA_CHARACTERINFO_ITEMSUMMARY:
@@ -5963,6 +6173,9 @@ void ProtocolGame::parseCyclopediaCharacterInfo(const InputMessagePtr& msg)
 
             const uint8_t hirelingOutfitsCount = msg->getU8();
             for (auto i = 0; std::cmp_less(i, hirelingOutfitsCount); ++i) {
+                if (g_game.getClientVersion() >= 1540) {
+                    msg->getString(); // Vandora 15.40: namn
+                }
                 msg->getU8(); // outfit ID
             }
 
@@ -6010,6 +6223,7 @@ void ProtocolGame::parseCyclopediaCharacterInfo(const InputMessagePtr& msg)
             msg->getU8(); // current title
             const uint8_t titlesSize = msg->getU8();
             for (auto i = 0; i < titlesSize; ++i) {
+                msg->getU8(); // title id (Vandora: skickas av servern)
                 msg->getString(); // title name
                 msg->getString(); // title description
                 msg->getU8(); // bool title permanent
@@ -6033,6 +6247,9 @@ void ProtocolGame::parseCyclopediaCharacterInfo(const InputMessagePtr& msg)
             data.critChanceImbuement = msg->getDouble();
             data.critChanceWheel = msg->getDouble();
             data.critChanceConcoction = msg->getDouble();
+            if (g_game.getClientVersion() >= 1540) {
+                msg->getDouble(); // Vandora 15.40
+            }
 
             // Critical hit damage
             data.critDamageTotal = msg->getDouble();
@@ -6063,6 +6280,9 @@ void ProtocolGame::parseCyclopediaCharacterInfo(const InputMessagePtr& msg)
             data.onslaughtBase = msg->getDouble();
             data.onslaughtBonus = msg->getDouble();
             data.onslaughtEventBonus = msg->getDouble();
+            if (g_game.getClientVersion() >= 1540) {
+                msg->getDouble(); // Vandora 15.40
+            }
 
             data.cleavePercent = msg->getDouble();
 
@@ -6178,6 +6398,9 @@ void ProtocolGame::parseCyclopediaCharacterInfo(const InputMessagePtr& msg)
             data.dodgeBonus = msg->getDouble();
             msg->getDouble(); // unused
             data.dodgeWheel = msg->getDouble();
+            if (g_game.getClientVersion() >= 1540) {
+                msg->getDouble(); // Vandora 15.40
+            }
 
             data.magicShieldCapacity = msg->getU32();
             data.magicShieldCapacityFlat = msg->getU16();
@@ -6194,21 +6417,21 @@ void ProtocolGame::parseCyclopediaCharacterInfo(const InputMessagePtr& msg)
             data.defenseSkillType = msg->getU8();
             data.shieldingSkill = msg->getU16();
             data.defenseWheel = msg->getU16();
-            msg->getU16(); // unused
+            // Vandora: servern skickar inget mer har (bade 15.25 och 15.40)
 
             data.mitigation = msg->getDouble();
             data.mitigationBase = msg->getDouble();
             data.mitigationEquipment = msg->getDouble();
             data.mitigationShield = msg->getDouble();
             data.mitigationWheel = msg->getDouble();
-            data.mitigationCombatTactics = msg->getDouble();
+            data.mitigationCombatTactics = 0.0; // Vandora: skickas inte
             const uint8_t combatsCount = msg->getU8();
             for (int i = 0; i < combatsCount; ++i) {
                 uint8_t elementType = msg->getU8();
+                CyclopediaCharacterDefenceStats::ElementalResistance resistance;
+                resistance.element = msg->getU8();
+                resistance.value = msg->getDouble();
                 if (elementType == 0x04) {
-                    CyclopediaCharacterDefenceStats::ElementalResistance resistance;
-                    resistance.element = msg->getU8();
-                    resistance.value = msg->getDouble();
                     data.resistances.push_back(resistance);
                 }
             }
@@ -6225,15 +6448,24 @@ void ProtocolGame::parseCyclopediaCharacterInfo(const InputMessagePtr& msg)
             data.momentumBonus = msg->getDouble();
             data.momentumWheel = msg->getDouble();
             msg->getDouble(); // unused
+            if (g_game.getClientVersion() >= 1540) {
+                msg->getDouble(); // Vandora 15.40
+            }
 
             data.dodgeTotal = msg->getDouble();
             data.dodgeBase = msg->getDouble();
             data.dodgeBonus = msg->getDouble();
             data.dodgeWheel = msg->getDouble();
+            if (g_game.getClientVersion() >= 1540) {
+                msg->getDouble(); // Vandora 15.40
+            }
 
             data.damageReflectionTotal = msg->getDouble();
             data.damageReflectionBase = msg->getDouble();
             data.damageReflectionBonus = msg->getDouble();
+            if (g_game.getClientVersion() >= 1540) {
+                msg->getDouble(); // Vandora 15.40
+            }
 
             data.haveBlesses = msg->getU8();
             data.totalBlesses = msg->getU8();
@@ -6307,7 +6539,18 @@ void ProtocolGame::parseOpenRewardWall(const InputMessagePtr& msg)
     std::string errorMessage = "";
     uint32_t timeLeft = 0;
 
-    if (wasDailyRewardTaken != 0) {// taken (player already took reward?)
+    if (g_game.getClientVersion() >= 1540) { // Vandora 15.40
+        if (wasDailyRewardTaken != 0) {
+            errorMessage = msg->getString();
+        }
+        const uint8_t streakState = msg->getU8();
+        if (streakState == 2) {
+            timeLeft = msg->getU32();
+        }
+        if (streakState == 1 || streakState == 2) {
+            tokens = msg->getU16();
+        }
+    } else if (wasDailyRewardTaken != 0) {// taken (player already took reward?)
         errorMessage = msg->getString(); // error message
         const uint8_t token = msg->getU8();
         if (token != 0) {
@@ -6678,8 +6921,8 @@ void ProtocolGame::parseImbuementWindow(const InputMessagePtr& msg)
             if (isModernImbuementWindow) {
                 msg->getU8(); // unknown
             }
-            const uint16_t itemId = msg->getU16(); // item client ID
-            const uint32_t unknown = msg->getU32(); // unknown
+            const uint16_t itemId = msg->getU16(); // antal imbuements (0)
+            const uint32_t unknown = msg->getU32(); // antal foremal (0)
             g_lua.callGlobalField("g_game", "onOpenImbuementWindow", itemId, unknown);
             break;
         }
@@ -7193,6 +7436,16 @@ void ProtocolGame::parseClientEvent(const InputMessagePtr& msg)
             g_lua.callGlobalField("g_game", "onClientEvent", type, spellId);
             break;
         }
+        case static_cast<Otc::ClientEventType_t>(14): { // Vandora 15.40: leader monster
+            msg->getU16();
+            msg->getU32();
+            break;
+        }
+        case static_cast<Otc::ClientEventType_t>(15): // Vandora 15.40: subarea
+        case static_cast<Otc::ClientEventType_t>(16): { // area
+            msg->getU16();
+            break;
+        }
         default:
             g_logger.warning(std::format("[ProtocolGame::parseClientEvent] Unknown event type {}", static_cast<uint8_t>(type)));
             break;
@@ -7366,6 +7619,16 @@ void ProtocolGame::parseWeaponProficiencyInfo(const InputMessagePtr& msg)
         const uint8_t perkPosition = msg->getU8();
         perks.push_back({ level, perkPosition });
     }
+    if (g_game.getClientVersion() >= 1540) { // Vandora 15.40: formade perkar (anvands inte)
+        const uint8_t shapedCount = msg->getU8();
+        for (int i = 0; i < shapedCount; ++i) {
+            msg->getU8(); // level
+            msg->getU8(); // position
+            msg->getU16(); // option
+            msg->getU8(); // rank
+        }
+    }
+
     constexpr uint16_t MarketCategoryWeaponsAll = 32;
     uint16_t marketCategory = MarketCategoryWeaponsAll;
     if (g_things.isValidDatId(itemId, ThingCategoryItem)) {

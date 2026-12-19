@@ -280,7 +280,7 @@ private:
     void parseTrappers(const InputMessagePtr& msg);
     void parseOpenForge(const InputMessagePtr& msg);
     void setCreatureVocation(const InputMessagePtr& msg, const uint32_t creatureId) const;
-    void addCreatureIcon(const InputMessagePtr& msg, const uint32_t creatureId) const;
+    void addCreatureIcon(const InputMessagePtr& msg, const uint32_t creatureId, bool withExtraList) const;
     void parseBrowseForgeHistory(const InputMessagePtr& msg);
     void parseCloseForgeWindow(const InputMessagePtr& msg);
     void parseCreatureData(const InputMessagePtr& msg);
