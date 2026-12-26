@@ -735,8 +735,10 @@ void Creature::updateWalkingTile()
     // determine new walking tile
     TilePtr newWalkingTile;
 
-    const auto displacementX = g_game.getFeature(Otc::GameNegativeOffset) ? 0 : getDisplacementX();
-    const auto displacementY = g_game.getFeature(Otc::GameNegativeOffset) ? 0 : getDisplacementY();
+    // Vandora: negativ forskjutning far inte flytta figuren utanfor de nio rutorna, da ritas den inte alls
+    // (bara valet av ruta; var figuren ritas raknas fran dess position och andras inte)
+    const auto displacementX = g_game.getFeature(Otc::GameNegativeOffset) ? 0 : std::max<int>(0, getDisplacementX());
+    const auto displacementY = g_game.getFeature(Otc::GameNegativeOffset) ? 0 : std::max<int>(0, getDisplacementY());
 
     const Rect virtualCreatureRect(g_gameConfig.getSpriteSize() + (m_walkOffset.x - displacementX),
         g_gameConfig.getSpriteSize() + (m_walkOffset.y - displacementY),

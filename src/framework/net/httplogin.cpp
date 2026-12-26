@@ -222,8 +222,16 @@ void LoginHttp::httpLogin(const std::string& host, const std::string& path,
                           const std::string& password, int request_id, bool httpLogin, const std::string& token) {
 #ifndef __EMSCRIPTEN__
     this->errorMessage.clear();
+    // Vandora: hall objektet vid liv tills svaret har levererats till Lua. Lua kan annars
+    // stada bort det medan jobbet pagar (lasta "Your character list is being loaded" / krasch).
+    // Objektet slapps i huvudtraden (destruktorn ror Lua), efter svarets event (samma ko, i ordning).
+    auto* vandoraKeepAlive = new std::shared_ptr<LoginHttp>(static_self_cast<LoginHttp>());
     g_asyncDispatcher->detach_task(
-        [this, host, path, port, email, password, token, request_id, httpLogin] {
+        [this, host, path, port, email, password, token, request_id, httpLogin, vandoraKeepAlive] {
+        struct VandoraRelease {
+            std::shared_ptr<LoginHttp>* ptr;
+            ~VandoraRelease() { g_dispatcher.addEvent([p = ptr] { delete p; }); }
+        } vandoraRelease{ vandoraKeepAlive };
         if (cancelled.load()) return;
         HttpResponse result = httpLogin
             ? this->loginHttpJson(host, path, port, email, password, token)
